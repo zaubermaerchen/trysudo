@@ -151,19 +151,45 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: release
-      - name: Create draft, verify uploaded files, then publish
+      - name: Verify release assets, annotated tag, and release availability
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           python3 scripts/verify_release.py "$VERSION" release
           test -s "docs/RELEASE-$VERSION.md"
+
+          # Only an annotated tag has a peeled ref in ls-remote output.
+          peeled_ref="refs/tags/$VERSION^{}"
+          remote_tags="$(git ls-remote origin "refs/tags/$VERSION" "$peeled_ref")"
+          if [[ "$(awk -v ref="$peeled_ref" '$2 == ref { print $1 }' <<< "$remote_tags")" != "$GITHUB_SHA" ]]; then
+            echo "Release tag $VERSION must be annotated and point to $GITHUB_SHA" >&2
+            exit 1
+          fi
+
+          # The authenticated list includes drafts and API errors stop the job.
+          release_tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name')"
+          if grep -Fxq -- "$VERSION" <<< "$release_tags"; then
+            echo "A release or draft already exists for $VERSION" >&2
+            exit 1
+          fi
+      - name: Attest build provenance for all four archives
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: Create draft, verify uploaded files, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           gh release create "$VERSION" release/* --verify-tag --draft --title "trysudo $VERSION" --notes-file "docs/RELEASE-$VERSION.md"
           gh release download "$VERSION" --dir uploaded
           cmp release/SHA256SUMS uploaded/SHA256SUMS

@@ -37,12 +37,28 @@ trysudo --help
 Alternatively, download the archive for your operating system (`linux` or
 `darwin`) and architecture (`amd64` or `arm64`) together with `SHA256SUMS`
 from [GitHub Releases](https://github.com/zaubermaerchen/trysudo/releases).
-For example, to install v0.1.0 on Linux amd64, run these commands in a directory
-containing only the downloaded archive and checksum file:
+For releases after v0.1.0, verify the downloaded archive's build provenance
+with the GitHub CLI before extracting it. Set `version` to the expected tag
+and adjust the platform in `archive` to match your download.
+
+```sh
+archive="trysudo-${version:?Set version to the release tag}-linux-amd64.tar.gz"
+gh attestation verify "$archive" \
+  --repo zaubermaerchen/trysudo \
+  --source-ref "refs/tags/$version" \
+  --signer-workflow zaubermaerchen/trysudo/.github/workflows/release.yml
+```
+
+If you know the expected full commit SHA, also pass `--source-digest "$commit"`
+with `commit` set to that SHA. Stop if verification fails.
+
+After successful verification, install from a directory containing only the
+downloaded archive and checksum file. For v0.1.0, which predates attestations,
+set `archive` to the downloaded filename and start here:
 
 ```sh
 sha256sum --ignore-missing --check SHA256SUMS &&
-  tar -xzf trysudo-v0.1.0-linux-amd64.tar.gz &&
+  tar -xzf "$archive" &&
   mkdir -p "$HOME/.local/bin" &&
   install -m 755 trysudo "$HOME/.local/bin/trysudo" &&
   "$HOME/.local/bin/trysudo" --version &&
@@ -75,10 +91,12 @@ CI checks Ubuntu and macOS with Go 1.26 and 1.27, but passing its Go test suite
 does not establish real-sudo execution compatibility. The **Release**
 workflow builds Linux and macOS archives for amd64 and arm64, checks their
 contents and checksums, and smoke-tests generated binaries on Linux and macOS.
-Pushing a stable `vMAJOR.MINOR.PATCH` tag publishes the complete artifact set
-and `SHA256SUMS` to
-GitHub Releases only after those checks pass. Manual workflow runs build and
-verify artifacts without publishing a release.
+Pushing an annotated `vMAJOR.MINOR.PATCH` tag triggers publication. The workflow
+checks that the tag still points to the triggering commit, requires release
+notes in `docs/RELEASE-<tag>.md` and checks for an existing release or draft.
+It attests the four verified archives before uploading them and `SHA256SUMS`
+to a draft, then verifies the uploaded files before publishing.
+Manual workflow runs build and verify artifacts without publishing a release.
 
 After a stable tagged release is published, the workflow validates its assets
 and opens a Formula update PR in `zaubermaerchen/homebrew-tap` using
